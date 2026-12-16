@@ -4,6 +4,24 @@ import threading
 import platform
 import os
 
+from fastapi import FastAPI
+
+app = FastAPI(title="TachyonPulse")
+
+
+@app.get("/")
+def home():
+    return {"message": "Welcome to TachyonPulse"}
+
+
+@app.get("/health")
+def health_check():
+    return {
+        "status": "healthy",
+        "service": "TachyonPulse"
+    }
+
+
 def monitor_system():
     print("=" * 45)
     print("       TACHYONPULSE SYSTEM MONITOR")
