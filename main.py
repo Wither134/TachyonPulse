@@ -1,4 +1,3 @@
-
 import time
 import threading
 import platform
@@ -6,19 +5,26 @@ import os
 
 from fastapi import FastAPI
 
-app = FastAPI(title="TachyonPulse")
+app = FastAPI(
+    title="TachyonPulse",
+    version="0.1.0"
+)
 
 
 @app.get("/")
 def home():
-    return {"message": "Welcome to TachyonPulse"}
+    return {
+        "message": "Welcome to TachyonPulse",
+        "version": "0.1.0"
+    }
 
 
 @app.get("/health")
 def health_check():
     return {
         "status": "healthy",
-        "service": "TachyonPulse"
+        "service": "TachyonPulse",
+        "version": "0.1.0"
     }
 
 
@@ -48,10 +54,8 @@ def monitor_system():
     for thread in threads:
         thread.join()
 
-    end_time = time.time()
-
     print("-" * 45)
-    print("Total execution time:", round(end_time - start_time, 2), "seconds")
+    print("Total execution time:", round(time.time() - start_time, 2), "seconds")
     print("All tasks completed successfully!")
     print("=" * 45)
 
