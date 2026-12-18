@@ -4,6 +4,7 @@ import threading
 import platform
 import os
 
+from profiler.sampler import get_runtime_metrics
 from fastapi import FastAPI
 
 # Initialize FastAPI application
@@ -90,3 +91,6 @@ def monitor_system():
 # Run monitor when executing this file directly
 if __name__ == "__main__":
     monitor_system()
+@app.get("/metrics")
+def runtime_metrics():
+    return get_runtime_metrics()
