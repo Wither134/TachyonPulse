@@ -4,6 +4,7 @@ import threading
 import platform
 import os
 
+from profiler.thread_collector import collect_thread_stacks
 from profiler.sampler import get_runtime_metrics
 from fastapi import FastAPI
 
@@ -94,3 +95,7 @@ if __name__ == "__main__":
 @app.get("/metrics")
 def runtime_metrics():
     return get_runtime_metrics()
+
+@app.get("/threads")
+def thread_stacks():
+    return collect_thread_stacks()
