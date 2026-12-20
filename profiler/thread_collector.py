@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 
 def collect_thread_stacks():
-    """Capture Python stack traces for threads in this process."""
+    """Capture Python thread stacks and generate a summary."""
 
     current_frames = sys._current_frames()
     active_threads = threading.enumerate()
@@ -45,8 +45,16 @@ def collect_thread_stacks():
             "stack": stack_frames,
         })
 
+    summary = {
+        "total_threads": len(results),
+        "alive_threads": sum(1 for t in results if t["is_alive"]),
+        "daemon_threads": sum(1 for t in results if t["is_daemon"]),
+        "total_stack_frames": sum(t["stack_depth"] for t in results),
+    }
+
     return {
         "timestamp": datetime.now(timezone.utc).isoformat(),
+        "summary": summary,
         "total_threads": len(results),
         "threads": results,
     }
