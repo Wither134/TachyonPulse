@@ -97,5 +97,5 @@ def runtime_metrics():
     return get_runtime_metrics()
 
 @app.get("/threads")
-def thread_stacks():
-    return collect_thread_stacks()
+def thread_stacks(include_stack: bool = True):
+    return collect_thread_stacks(include_stack=include_stack)

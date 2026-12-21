@@ -5,7 +5,7 @@ import traceback
 from datetime import datetime, timezone
 
 
-def collect_thread_stacks():
+def collect_thread_stacks(include_stack=True):
     """Capture Python thread stacks and generate a summary."""
 
     current_frames = sys._current_frames()
@@ -33,7 +33,7 @@ def collect_thread_stacks():
 
         current_location = stack_frames[-1] if stack_frames else {}
 
-        results.append({
+        thread_data = {
             "thread_id": thread.ident,
             "thread_name": thread.name,
             "is_alive": thread.is_alive(),
@@ -42,8 +42,12 @@ def collect_thread_stacks():
             "current_function": current_location.get("function"),
             "current_file": current_location.get("file"),
             "current_line": current_location.get("line"),
-            "stack": stack_frames,
-        })
+        }
+
+        if include_stack:
+            thread_data["stack"] = stack_frames
+
+        results.append(thread_data)
 
     summary = {
         "total_threads": len(results),
