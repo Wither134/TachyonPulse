@@ -4,6 +4,7 @@ import threading
 import platform
 import os
 
+from profiler.async_collector import collect_async_tasks
 from profiler.thread_collector import collect_thread_stacks
 from profiler.sampler import get_runtime_metrics
 from fastapi import FastAPI
@@ -96,12 +97,29 @@ if __name__ == "__main__":
 def runtime_metrics():
     return get_runtime_metrics()
 
+
 @app.get("/threads")
 def thread_stacks(
     include_stack: bool = True,
-    name: str = None
+    name: str = None,
+    max_frames: int = None
 ):
+    """Return thread stacks with optional filtering and frame limits."""
+
     return collect_thread_stacks(
         include_stack=include_stack,
-        thread_name=name
+        thread_name=name,
+        max_frames=max_frames
+    )
+
+@app.get("/async-tasks")
+async def async_tasks(
+    include_stack: bool = True,
+    max_frames: int = None
+):
+    """Return active asyncio task information."""
+
+    return collect_async_tasks(
+        include_stack=include_stack,
+        max_frames=max_frames
     )
