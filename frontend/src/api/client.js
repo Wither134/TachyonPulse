@@ -1,0 +1,59 @@
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
+
+async function fetchJson(path, { signal } = {}) {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    headers: { Accept: 'application/json' },
+    signal,
+  });
+
+  if (!response.ok) {
+    let detail = `HTTP ${response.status}`;
+    try {
+      const body = await response.json();
+      if (body?.detail) {
+        detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
+      }
+    } catch {
+      // Ignore JSON parse errors on non-JSON error responses
+    }
+    throw new Error(`${path} failed: ${detail}`);
+  }
+
+  return response.json();
+}
+
+export function getHealth(options) {
+  return fetchJson('/health', options);
+}
+
+export function getSystemInfo(options) {
+  return fetchJson('/system', options);
+}
+
+export function getMetrics(options) {
+  return fetchJson('/metrics', options);
+}
+
+export function getThreads({ includeStack = true, name = '', signal } = {}) {
+  const params = new URLSearchParams({ include_stack: String(includeStack) });
+  if (name.trim()) {
+    params.set('name', name.trim());
+  }
+  return fetchJson(`/threads?${params.toString()}`, { signal });
+}
+
+export function getAsyncTasks({ includeStack = true, signal } = {}) {
+  const params = new URLSearchParams({ include_stack: String(includeStack) });
+  return fetchJson(`/async-tasks?${params.toString()}`, { signal });
+}
+
+export function getSnapshot({ includeStack = true, name = '', signal } = {}) {
+  const params = new URLSearchParams({ include_stack: String(includeStack) });
+  if (name.trim()) {
+    params.set('name', name.trim());
+  }
+  return fetchJson(`/snapshot?${params.toString()}`, { signal });
+}
+
+export { API_BASE_URL };

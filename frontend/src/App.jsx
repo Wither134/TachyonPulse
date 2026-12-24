@@ -1,0 +1,377 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  Cpu,
+  LayoutDashboard,
+  Layers,
+  Pause,
+  Play,
+  RefreshCw,
+  Server,
+} from 'lucide-react';
+import {
+  API_BASE_URL,
+  getAsyncTasks,
+  getHealth,
+  getMetrics,
+  getSnapshot,
+  getSystemInfo,
+  getThreads,
+} from './api/client';
+import OverviewView from './components/OverviewView';
+import ThreadsView from './components/ThreadsView';
+import AsyncTasksView from './components/AsyncTasksView';
+import SystemInfoView from './components/SystemInfoView';
+
+const MAX_HISTORY_POINTS = 60;
+
+const REFRESH_OPTIONS = [
+  { label: '500 ms', value: 500 },
+  { label: '1 second', value: 1000 },
+  { label: '2 seconds', value: 2000 },
+  { label: '3 seconds', value: 3000 },
+];
+
+const NAV_ITEMS = [
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'threads', label: 'Threads', icon: Layers },
+  { id: 'async', label: 'Async Tasks', icon: Activity },
+  { id: 'system', label: 'System Info', icon: Server },
+];
+
+function formatBackendTime(isoString) {
+  if (!isoString) return '—';
+  const parsed = new Date(isoString);
+  if (Number.isNaN(parsed.getTime())) return '—';
+  return parsed.toLocaleTimeString([], {
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState('overview');
+  const [runtime, setRuntime] = useState(null);
+  const [threadsData, setThreadsData] = useState(null);
+  const [asyncData, setAsyncData] = useState(null);
+  const [health, setHealth] = useState(null);
+  const [systemInfo, setSystemInfo] = useState(null);
+  const [history, setHistory] = useState([]);
+
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [refreshIntervalMs, setRefreshIntervalMs] = useState(1000);
+  const [error, setError] = useState(null);
+  const [lastUpdated, setLastUpdated] = useState(null);
+
+  const inFlightRef = useRef(false);
+
+  const appendHistorySample = useCallback((metricsPayload) => {
+    const rawTimestamp = metricsPayload?.timestamp;
+    if (!rawTimestamp) return;
+
+    const label = formatBackendTime(rawTimestamp);
+    setLastUpdated(label);
+
+    setHistory((prev) => {
+      if (prev.length > 0 && prev[prev.length - 1].timestamp === rawTimestamp) {
+        return prev;
+      }
+      const nextPoint = {
+        timestamp: rawTimestamp,
+        label,
+        systemCpu: metricsPayload?.system?.cpu_percent ?? 0,
+        processCpu: metricsPayload?.process?.cpu_percent ?? 0,
+        systemMem: metricsPayload?.system?.memory_percent ?? 0,
+        processMemMb: metricsPayload?.process?.memory_mb ?? 0,
+      };
+      const updated = [...prev, nextPoint];
+      return updated.slice(-MAX_HISTORY_POINTS);
+    });
+  }, []);
+
+  // Full snapshot fetch used on initial load and manual refresh
+  const fetchFullSnapshot = useCallback(
+    async ({ isManual = false } = {}) => {
+      if (inFlightRef.current) return;
+      inFlightRef.current = true;
+      if (isManual) setRefreshing(true);
+
+      try {
+        const [snapData, healthData, sysData] = await Promise.all([
+          getSnapshot({ includeStack: true }),
+          getHealth(),
+          getSystemInfo(),
+        ]);
+
+        setRuntime(snapData.runtime);
+        setThreadsData(snapData.threads);
+        setAsyncData(snapData.async_tasks);
+        setHealth(healthData);
+        setSystemInfo(sysData);
+        setError(null);
+        appendHistorySample(snapData.runtime);
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Failed to connect to TachyonPulse backend.'
+        );
+      } finally {
+        inFlightRef.current = false;
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [appendHistorySample]
+  );
+
+  // Lightweight periodic tick: avoids expensive stack collection on Overview
+  const fetchPeriodicTick = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+
+    try {
+      if (activeTab === 'threads') {
+        const [metricsRes, threadsRes] = await Promise.all([
+          getMetrics(),
+          getThreads({ includeStack: true }),
+        ]);
+        setRuntime(metricsRes);
+        setThreadsData(threadsRes);
+        appendHistorySample(metricsRes);
+      } else if (activeTab === 'async') {
+        const [metricsRes, asyncRes] = await Promise.all([
+          getMetrics(),
+          getAsyncTasks({ includeStack: true }),
+        ]);
+        setRuntime(metricsRes);
+        setAsyncData(asyncRes);
+        appendHistorySample(metricsRes);
+      } else if (activeTab === 'system') {
+        const [metricsRes, healthRes, sysRes] = await Promise.all([
+          getMetrics(),
+          getHealth(),
+          getSystemInfo(),
+        ]);
+        setRuntime(metricsRes);
+        setHealth(healthRes);
+        setSystemInfo(sysRes);
+        appendHistorySample(metricsRes);
+      } else {
+        // Overview: lightweight /metrics only (no stack trace extraction)
+        const metricsRes = await getMetrics();
+        setRuntime(metricsRes);
+        appendHistorySample(metricsRes);
+      }
+      setError(null);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to connect to TachyonPulse backend.'
+      );
+    } finally {
+      inFlightRef.current = false;
+    }
+  }, [activeTab, appendHistorySample]);
+
+  useEffect(() => {
+    fetchFullSnapshot();
+  }, [fetchFullSnapshot]);
+
+  useEffect(() => {
+    if (!autoRefresh) return undefined;
+    const timer = setInterval(() => {
+      fetchPeriodicTick();
+    }, refreshIntervalMs);
+    return () => clearInterval(timer);
+  }, [autoRefresh, refreshIntervalMs, fetchPeriodicTick]);
+
+  const currentNav = NAV_ITEMS.find((item) => item.id === activeTab);
+
+  const getCount = (id) => {
+    if (id === 'threads') return runtime?.python?.active_threads ?? threadsData?.total_threads;
+    if (id === 'async') return asyncData?.total_tasks;
+    return null;
+  };
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-icon">
+            <Cpu size={18} />
+          </div>
+          <div>
+            <div className="brand-title">TachyonPulse</div>
+            <div className="brand-sub">Async & Thread Profiler</div>
+          </div>
+        </div>
+
+        <nav className="nav-list">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const count = getCount(item.id);
+            return (
+              <button
+                key={item.id}
+                className={`nav-item ${activeTab === item.id ? 'active' : ''}`}
+                onClick={() => setActiveTab(item.id)}
+              >
+                <span className="nav-item-left">
+                  <Icon size={16} />
+                  <span>{item.label}</span>
+                </span>
+                {count != null && <span className="nav-count">{count}</span>}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="sidebar-footer">
+          <div>API: <span className="mono">{API_BASE_URL}</span></div>
+          <div>Last update: <span className="mono">{lastUpdated ?? '—'}</span></div>
+          <div>
+            Metric collection:{' '}
+            <span className="mono">
+              {runtime?.metric_collection_time_ms != null
+                ? `${runtime.metric_collection_time_ms} ms`
+                : '—'}
+            </span>
+          </div>
+        </div>
+      </aside>
+
+      <div className="main-area">
+        <header className="topbar">
+          <div className="topbar-left">
+            <h1 className="page-title">{currentNav?.label}</h1>
+            <span className="status-pill">
+              <span
+                className={`status-dot ${
+                  error ? 'error' : health?.status === 'healthy' ? 'healthy' : ''
+                }`}
+              />
+              <span>
+                {error
+                  ? 'Disconnected'
+                  : health?.status === 'healthy'
+                    ? 'Healthy'
+                    : 'Connecting'}
+              </span>
+            </span>
+            {lastUpdated && (
+              <span className="status-pill mono" title="Last successful backend sample">
+                Updated {lastUpdated}
+              </span>
+            )}
+          </div>
+
+          <div className="topbar-controls">
+            <select
+              aria-label="Refresh interval"
+              className="select-control"
+              value={refreshIntervalMs}
+              onChange={(e) => setRefreshIntervalMs(Number(e.target.value))}
+            >
+              {REFRESH_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  Every {opt.label}
+                </option>
+              ))}
+            </select>
+
+            <button
+              className={`btn ${autoRefresh ? 'btn-active' : ''}`}
+              onClick={() => setAutoRefresh((prev) => !prev)}
+              title="Toggle automatic refresh"
+            >
+              {autoRefresh ? <Pause size={14} /> : <Play size={14} />}
+              <span>{autoRefresh ? 'Auto: On' : 'Auto: Paused'}</span>
+            </button>
+
+            <button
+              className="btn btn-primary"
+              onClick={() => fetchFullSnapshot({ isManual: true })}
+              disabled={refreshing}
+            >
+              <RefreshCw size={14} className={refreshing ? 'spin' : ''} />
+              <span>Refresh</span>
+            </button>
+          </div>
+        </header>
+
+        <main className="content">
+          {error && (
+            <div className="alert-error" role="alert">
+              <div className="alert-error-left">
+                <AlertTriangle size={18} color="var(--accent-rose)" />
+                <span>
+                  <strong>API Error:</strong> {error}
+                </span>
+              </div>
+              <button
+                className="btn"
+                onClick={() => fetchFullSnapshot({ isManual: true })}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          {loading && !runtime ? (
+            <div className="card loading-state">
+              <RefreshCw size={24} className="spin" color="var(--accent-cyan)" />
+              <div>Connecting to TachyonPulse backend...</div>
+            </div>
+          ) : (
+            <>
+              {activeTab === 'overview' && (
+                <OverviewView
+                  runtime={runtime}
+                  threadsData={threadsData}
+                  asyncData={asyncData}
+                  history={history}
+                />
+              )}
+              {activeTab === 'threads' && (
+                <ThreadsView threadsData={threadsData} runtime={runtime} />
+              )}
+              {activeTab === 'async' && (
+                <AsyncTasksView asyncData={asyncData} />
+              )}
+              {activeTab === 'system' && (
+                <SystemInfoView
+                  systemInfo={systemInfo}
+                  health={health}
+                  runtime={runtime}
+                />
+              )}
+            </>
+          )}
+        </main>
+      </div>
+
+      <nav className="mobile-nav">
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              className={`mobile-nav-btn ${activeTab === item.id ? 'active' : ''}`}
+              onClick={() => setActiveTab(item.id)}
+            >
+              <Icon size={17} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}
