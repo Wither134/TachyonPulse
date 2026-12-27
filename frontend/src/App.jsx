@@ -9,12 +9,15 @@ import {
   Play,
   RefreshCw,
   Server,
+  TrendingUp,
 } from 'lucide-react';
 import {
   API_BASE_URL,
+  captureRegressionBaseline,
   getAsyncTasks,
   getHealth,
   getMetrics,
+  getRegressions,
   getSnapshot,
   getSystemInfo,
   getThreads,
@@ -23,6 +26,7 @@ import OverviewView from './components/OverviewView';
 import ThreadsView from './components/ThreadsView';
 import AsyncTasksView from './components/AsyncTasksView';
 import SystemInfoView from './components/SystemInfoView';
+import RegressionsView from './components/RegressionsView';
 
 const MAX_HISTORY_POINTS = 60;
 
@@ -37,6 +41,7 @@ const NAV_ITEMS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'threads', label: 'Threads', icon: Layers },
   { id: 'async', label: 'Async Tasks', icon: Activity },
+  { id: 'regressions', label: 'Regressions', icon: TrendingUp },
   { id: 'system', label: 'System Info', icon: Server },
 ];
 
@@ -59,6 +64,8 @@ export default function App() {
   const [asyncData, setAsyncData] = useState(null);
   const [health, setHealth] = useState(null);
   const [systemInfo, setSystemInfo] = useState(null);
+  const [regressionData, setRegressionData] = useState(null);
+  const [capturingBaseline, setCapturingBaseline] = useState(false);
   const [history, setHistory] = useState([]);
 
   const [loading, setLoading] = useState(true);
@@ -102,10 +109,11 @@ export default function App() {
       if (isManual) setRefreshing(true);
 
       try {
-        const [snapData, healthData, sysData] = await Promise.all([
+        const [snapData, healthData, sysData, regData] = await Promise.all([
           getSnapshot({ includeStack: true }),
           getHealth(),
           getSystemInfo(),
+          getRegressions(),
         ]);
 
         setRuntime(snapData.runtime);
@@ -113,6 +121,7 @@ export default function App() {
         setAsyncData(snapData.async_tasks);
         setHealth(healthData);
         setSystemInfo(sysData);
+        setRegressionData(regData);
         setError(null);
         appendHistorySample(snapData.runtime);
       } catch (err) {
@@ -151,6 +160,14 @@ export default function App() {
         ]);
         setRuntime(metricsRes);
         setAsyncData(asyncRes);
+        appendHistorySample(metricsRes);
+      } else if (activeTab === 'regressions') {
+        const [metricsRes, regRes] = await Promise.all([
+          getMetrics(),
+          getRegressions(),
+        ]);
+        setRuntime(metricsRes);
+        setRegressionData(regRes);
         appendHistorySample(metricsRes);
       } else if (activeTab === 'system') {
         const [metricsRes, healthRes, sysRes] = await Promise.all([
@@ -192,11 +209,28 @@ export default function App() {
     return () => clearInterval(timer);
   }, [autoRefresh, refreshIntervalMs, fetchPeriodicTick]);
 
+  const handleCaptureBaseline = useCallback(async () => {
+    setCapturingBaseline(true);
+    try {
+      await captureRegressionBaseline();
+      const regRes = await getRegressions();
+      setRegressionData(regRes);
+      setError(null);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to capture baseline.'
+      );
+    } finally {
+      setCapturingBaseline(false);
+    }
+  }, []);
+
   const currentNav = NAV_ITEMS.find((item) => item.id === activeTab);
 
   const getCount = (id) => {
     if (id === 'threads') return runtime?.python?.active_threads ?? threadsData?.total_threads;
     if (id === 'async') return asyncData?.total_tasks;
+    if (id === 'regressions') return regressionData?.potential_regressions?.length || null;
     return null;
   };
 
@@ -344,6 +378,13 @@ export default function App() {
               )}
               {activeTab === 'async' && (
                 <AsyncTasksView asyncData={asyncData} />
+              )}
+              {activeTab === 'regressions' && (
+                <RegressionsView
+                  regressionData={regressionData}
+                  onCaptureBaseline={handleCaptureBaseline}
+                  capturingBaseline={capturingBaseline}
+                />
               )}
               {activeTab === 'system' && (
                 <SystemInfoView

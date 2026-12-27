@@ -15,6 +15,14 @@ from profiler.async_collector import (
     collect_async_tasks,
     install_task_lifecycle_tracker,
 )
+from profiler.regression_detector import (
+    BaselineResponse,
+    RegressionAnalysisResponse,
+    RegressionThresholds,
+    analyze_regressions,
+    baseline_store,
+    extract_metric_snapshot,
+)
 from profiler.sampler import get_runtime_metrics
 from profiler.thread_collector import collect_thread_stacks
 
@@ -46,7 +54,7 @@ app.add_middleware(
         "http://127.0.0.1:3000",
     ],
     allow_credentials=True,
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
@@ -198,3 +206,69 @@ async def unified_snapshot(
         "threads": threads,
         "async_tasks": async_tasks_data,
     }
+
+
+@app.post("/regressions/baseline", response_model=BaselineResponse)
+async def capture_regression_baseline() -> BaselineResponse:
+    """Capture a runtime performance baseline from actual live measurements."""
+    runtime = await asyncio.to_thread(get_runtime_metrics)
+    async_data = collect_async_tasks(include_stack=False)
+    snapshot = extract_metric_snapshot(runtime, async_data)
+    record = baseline_store.set_baseline(snapshot, sample_count=1)
+    return BaselineResponse(
+        baseline_available=True,
+        baseline=record,
+        message="Baseline captured from current runtime measurements.",
+    )
+
+
+@app.get("/regressions/baseline", response_model=BaselineResponse)
+async def get_regression_baseline() -> BaselineResponse:
+    """Retrieve the currently stored performance baseline, if any."""
+    record = baseline_store.get_baseline()
+    if record is None:
+        return BaselineResponse(
+            baseline_available=False,
+            baseline=None,
+            message="No baseline has been captured yet.",
+        )
+    return BaselineResponse(
+        baseline_available=True,
+        baseline=record,
+        message="Active baseline retrieved.",
+    )
+
+
+@app.get("/regressions", response_model=RegressionAnalysisResponse)
+async def check_regressions(
+    cpu_threshold: Optional[float] = None,
+    memory_threshold: Optional[float] = None,
+    thread_threshold: Optional[float] = None,
+    async_task_threshold: Optional[float] = None,
+    overhead_threshold: Optional[float] = None,
+) -> RegressionAnalysisResponse:
+    """Analyze current runtime metrics against the stored baseline for potential regressions."""
+    defaults = RegressionThresholds()
+    try:
+        thresholds = RegressionThresholds(
+            process_cpu_percent=cpu_threshold if cpu_threshold is not None else defaults.process_cpu_percent,
+            process_memory_mb=memory_threshold if memory_threshold is not None else defaults.process_memory_mb,
+            thread_count=thread_threshold if thread_threshold is not None else defaults.thread_count,
+            active_async_tasks=async_task_threshold if async_task_threshold is not None else defaults.active_async_tasks,
+            profiler_overhead_ms=overhead_threshold if overhead_threshold is not None else defaults.profiler_overhead_ms,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    baseline = baseline_store.get_baseline()
+    runtime = await asyncio.to_thread(get_runtime_metrics)
+    async_data = collect_async_tasks(include_stack=False)
+    current = extract_metric_snapshot(runtime, async_data)
+
+    return analyze_regressions(
+        current_metrics=current,
+        baseline=baseline,
+        thresholds=thresholds,
+        sample_count=1,
+        min_samples=1,
+    )

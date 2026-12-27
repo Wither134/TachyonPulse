@@ -56,4 +56,35 @@ export function getSnapshot({ includeStack = true, name = '', signal } = {}) {
   return fetchJson(`/snapshot?${params.toString()}`, { signal });
 }
 
+export function getRegressions(options) {
+  return fetchJson('/regressions', options);
+}
+
+export function getRegressionBaseline(options) {
+  return fetchJson('/regressions/baseline', options);
+}
+
+export async function captureRegressionBaseline({ signal } = {}) {
+  const response = await fetch(`${API_BASE_URL}/regressions/baseline`, {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+    signal,
+  });
+
+  if (!response.ok) {
+    let detail = `HTTP ${response.status}`;
+    try {
+      const body = await response.json();
+      if (body?.detail) {
+        detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
+      }
+    } catch {
+      // Ignore JSON parse errors
+    }
+    throw new Error(`/regressions/baseline failed: ${detail}`);
+  }
+
+  return response.json();
+}
+
 export { API_BASE_URL };
