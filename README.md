@@ -113,9 +113,61 @@ Example response:
 
 ---
 
+## Profiler Health Monitoring
+
+TachyonPulse monitors its own profiler health in `profiler/health_monitor.py` using real measured collection durations, payload completeness checks, and failure tracking.
+
+### Tracked Signals & Health Statuses
+- **Statuses:** `HEALTHY`, `DEGRADED`, `UNHEALTHY`
+- **Default Thresholds:**
+  - `degraded_duration_ms`: `100.0` ms (`unhealthy_duration_ms`: `500.0` ms)
+  - `degraded_consecutive_failures`: `1` (`unhealthy_consecutive_failures`: `3`)
+  - `degraded_on_missing_metrics`: `true`
+- **History Bounds:** Stores a bounded rolling history (`max_history=50` by default) in thread-safe memory.
+
+### Profiler Health Endpoints
+
+#### `GET /profiler/health`
+Returns the current profiler health status, status reasons, last successful collection timestamp, latest per-collector durations, failure counts, and recent failures.
+
+Example response:
+```json
+{
+  "timestamp": "2026-12-28T16:15:00+00:00",
+  "status": "HEALTHY",
+  "status_reasons": [
+    "All profiler collectors operating within configured thresholds."
+  ],
+  "last_success_timestamp": "2026-12-28T16:14:59+00:00",
+  "durations_ms": {
+    "metrics": 0.42,
+    "threads": 1.15,
+    "async_tasks": 0.31
+  },
+  "total_collections": 12,
+  "total_failures": 0,
+  "consecutive_failures": 0,
+  "missing_metric_events": 0,
+  "last_missing_fields": [],
+  "recent_failures": [],
+  "thresholds": {
+    "degraded_duration_ms": 100.0,
+    "unhealthy_duration_ms": 500.0,
+    "degraded_consecutive_failures": 1,
+    "unhealthy_consecutive_failures": 3,
+    "degraded_on_missing_metrics": true
+  }
+}
+```
+
+#### `GET /profiler/health/history`
+Returns bounded recent profiler collection events (supports optional `?limit=<n>`).
+
+---
+
 ## Running Tests
 
-Run the regression detection test suite using the project's `.venv` Python interpreter:
+Run all unit tests (regression detection + profiler health monitoring) using the project's `.venv` Python interpreter:
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v

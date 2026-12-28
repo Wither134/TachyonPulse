@@ -15,6 +15,11 @@ from profiler.async_collector import (
     collect_async_tasks,
     install_task_lifecycle_tracker,
 )
+from profiler.health_monitor import (
+    ProfilerHealthHistoryResponse,
+    ProfilerHealthResponse,
+    health_monitor,
+)
 from profiler.regression_detector import (
     BaselineResponse,
     RegressionAnalysisResponse,
@@ -135,9 +140,62 @@ def monitor_system():
 # Run monitor when executing this file directly
 if __name__ == "__main__":
     monitor_system()
+def _collect_metrics_monitored() -> dict[str, Any]:
+    start = time.perf_counter()
+    try:
+        result = get_runtime_metrics()
+        duration_ms = (time.perf_counter() - start) * 1000
+        health_monitor.record_collection("metrics", duration_ms, payload=result)
+        return result
+    except Exception as exc:
+        duration_ms = (time.perf_counter() - start) * 1000
+        health_monitor.record_collection("metrics", duration_ms, error=str(exc))
+        raise
+
+
+def _collect_threads_monitored(
+    include_stack: bool = True,
+    thread_name: Optional[str] = None,
+    max_frames: Optional[int] = None,
+) -> dict[str, Any]:
+    start = time.perf_counter()
+    try:
+        result = collect_thread_stacks(
+            include_stack=include_stack,
+            thread_name=thread_name,
+            max_frames=max_frames,
+        )
+        duration_ms = (time.perf_counter() - start) * 1000
+        health_monitor.record_collection("threads", duration_ms, payload=result)
+        return result
+    except Exception as exc:
+        duration_ms = (time.perf_counter() - start) * 1000
+        health_monitor.record_collection("threads", duration_ms, error=str(exc))
+        raise
+
+
+def _collect_async_monitored(
+    include_stack: bool = True,
+    max_frames: Optional[int] = None,
+) -> dict[str, Any]:
+    start = time.perf_counter()
+    try:
+        result = collect_async_tasks(
+            include_stack=include_stack,
+            max_frames=max_frames,
+        )
+        duration_ms = (time.perf_counter() - start) * 1000
+        health_monitor.record_collection("async_tasks", duration_ms, payload=result)
+        return result
+    except Exception as exc:
+        duration_ms = (time.perf_counter() - start) * 1000
+        health_monitor.record_collection("async_tasks", duration_ms, error=str(exc))
+        raise
+
+
 @app.get("/metrics")
 def runtime_metrics():
-    return get_runtime_metrics()
+    return _collect_metrics_monitored()
 
 
 @app.get("/threads")
@@ -148,7 +206,7 @@ def thread_stacks(
 ):
     """Return thread stacks with optional filtering and frame limits."""
 
-    return collect_thread_stacks(
+    return _collect_threads_monitored(
         include_stack=include_stack,
         thread_name=name,
         max_frames=max_frames
@@ -161,7 +219,7 @@ async def async_tasks(
 ):
     """Return active asyncio task information."""
 
-    return collect_async_tasks(
+    return _collect_async_monitored(
         include_stack=include_stack,
         max_frames=max_frames
     )
@@ -187,14 +245,14 @@ async def unified_snapshot(
 
     # Offload synchronous CPU/memory and thread-stack collection to avoid blocking the event loop.
     runtime, threads = await asyncio.gather(
-        asyncio.to_thread(get_runtime_metrics),
+        asyncio.to_thread(_collect_metrics_monitored),
         asyncio.to_thread(
-            collect_thread_stacks,
+            _collect_threads_monitored,
             include_stack=include_stack,
             thread_name=thread_filter,
         ),
     )
-    async_tasks_data = collect_async_tasks(include_stack=include_stack)
+    async_tasks_data = _collect_async_monitored(include_stack=include_stack)
     overhead_ms = round((time.perf_counter() - start) * 1000, 3)
 
     return {
@@ -211,8 +269,8 @@ async def unified_snapshot(
 @app.post("/regressions/baseline", response_model=BaselineResponse)
 async def capture_regression_baseline() -> BaselineResponse:
     """Capture a runtime performance baseline from actual live measurements."""
-    runtime = await asyncio.to_thread(get_runtime_metrics)
-    async_data = collect_async_tasks(include_stack=False)
+    runtime = await asyncio.to_thread(_collect_metrics_monitored)
+    async_data = _collect_async_monitored(include_stack=False)
     snapshot = extract_metric_snapshot(runtime, async_data)
     record = baseline_store.set_baseline(snapshot, sample_count=1)
     return BaselineResponse(
@@ -261,8 +319,8 @@ async def check_regressions(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     baseline = baseline_store.get_baseline()
-    runtime = await asyncio.to_thread(get_runtime_metrics)
-    async_data = collect_async_tasks(include_stack=False)
+    runtime = await asyncio.to_thread(_collect_metrics_monitored)
+    async_data = _collect_async_monitored(include_stack=False)
     current = extract_metric_snapshot(runtime, async_data)
 
     return analyze_regressions(
@@ -272,3 +330,22 @@ async def check_regressions(
         sample_count=1,
         min_samples=1,
     )
+
+
+@app.get("/profiler/health", response_model=ProfilerHealthResponse)
+async def get_profiler_health() -> ProfilerHealthResponse:
+    """Return the current self-health status and diagnostics of the profiler."""
+    return health_monitor.get_health()
+
+
+@app.get("/profiler/health/history", response_model=ProfilerHealthHistoryResponse)
+async def get_profiler_health_history(
+    limit: Optional[int] = None,
+) -> ProfilerHealthHistoryResponse:
+    """Return bounded recent profiler health records."""
+    if limit is not None and limit < 1:
+        raise HTTPException(
+            status_code=400,
+            detail="Query parameter 'limit' must be greater than 0.",
+        )
+    return health_monitor.get_history(limit=limit)

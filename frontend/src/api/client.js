@@ -64,6 +64,19 @@ export function getRegressionBaseline(options) {
   return fetchJson('/regressions/baseline', options);
 }
 
+export function getProfilerHealth(options) {
+  return fetchJson('/profiler/health', options);
+}
+
+export function getProfilerHealthHistory({ limit = 30, signal } = {}) {
+  const params = new URLSearchParams();
+  if (limit != null) {
+    params.set('limit', String(limit));
+  }
+  const qs = params.toString();
+  return fetchJson(`/profiler/health/history${qs ? `?${qs}` : ''}`, { signal });
+}
+
 export async function captureRegressionBaseline({ signal } = {}) {
   const response = await fetch(`${API_BASE_URL}/regressions/baseline`, {
     method: 'POST',

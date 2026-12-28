@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   Cpu,
+  HeartPulse,
   LayoutDashboard,
   Layers,
   Pause,
@@ -17,6 +18,8 @@ import {
   getAsyncTasks,
   getHealth,
   getMetrics,
+  getProfilerHealth,
+  getProfilerHealthHistory,
   getRegressions,
   getSnapshot,
   getSystemInfo,
@@ -27,6 +30,7 @@ import ThreadsView from './components/ThreadsView';
 import AsyncTasksView from './components/AsyncTasksView';
 import SystemInfoView from './components/SystemInfoView';
 import RegressionsView from './components/RegressionsView';
+import ProfilerHealthView from './components/ProfilerHealthView';
 
 const MAX_HISTORY_POINTS = 60;
 
@@ -42,6 +46,7 @@ const NAV_ITEMS = [
   { id: 'threads', label: 'Threads', icon: Layers },
   { id: 'async', label: 'Async Tasks', icon: Activity },
   { id: 'regressions', label: 'Regressions', icon: TrendingUp },
+  { id: 'profiler-health', label: 'Profiler Health', icon: HeartPulse },
   { id: 'system', label: 'System Info', icon: Server },
 ];
 
@@ -66,6 +71,8 @@ export default function App() {
   const [systemInfo, setSystemInfo] = useState(null);
   const [regressionData, setRegressionData] = useState(null);
   const [capturingBaseline, setCapturingBaseline] = useState(false);
+  const [profilerHealth, setProfilerHealth] = useState(null);
+  const [profilerHealthHistory, setProfilerHealthHistory] = useState(null);
   const [history, setHistory] = useState([]);
 
   const [loading, setLoading] = useState(true);
@@ -109,11 +116,13 @@ export default function App() {
       if (isManual) setRefreshing(true);
 
       try {
-        const [snapData, healthData, sysData, regData] = await Promise.all([
+        const [snapData, healthData, sysData, regData, pHealth, pHistory] = await Promise.all([
           getSnapshot({ includeStack: true }),
           getHealth(),
           getSystemInfo(),
           getRegressions(),
+          getProfilerHealth(),
+          getProfilerHealthHistory({ limit: 30 }),
         ]);
 
         setRuntime(snapData.runtime);
@@ -122,6 +131,8 @@ export default function App() {
         setHealth(healthData);
         setSystemInfo(sysData);
         setRegressionData(regData);
+        setProfilerHealth(pHealth);
+        setProfilerHealthHistory(pHistory);
         setError(null);
         appendHistorySample(snapData.runtime);
       } catch (err) {
@@ -168,6 +179,16 @@ export default function App() {
         ]);
         setRuntime(metricsRes);
         setRegressionData(regRes);
+        appendHistorySample(metricsRes);
+      } else if (activeTab === 'profiler-health') {
+        const [metricsRes, pHealth, pHistory] = await Promise.all([
+          getMetrics(),
+          getProfilerHealth(),
+          getProfilerHealthHistory({ limit: 30 }),
+        ]);
+        setRuntime(metricsRes);
+        setProfilerHealth(pHealth);
+        setProfilerHealthHistory(pHistory);
         appendHistorySample(metricsRes);
       } else if (activeTab === 'system') {
         const [metricsRes, healthRes, sysRes] = await Promise.all([
@@ -384,6 +405,12 @@ export default function App() {
                   regressionData={regressionData}
                   onCaptureBaseline={handleCaptureBaseline}
                   capturingBaseline={capturingBaseline}
+                />
+              )}
+              {activeTab === 'profiler-health' && (
+                <ProfilerHealthView
+                  healthData={profilerHealth}
+                  historyData={profilerHealthHistory}
                 />
               )}
               {activeTab === 'system' && (
