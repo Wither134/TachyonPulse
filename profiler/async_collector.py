@@ -44,6 +44,7 @@ class _TaskLifecycleRegistry:
         self.fw_cancelled = 0
 
         self.active_start_times: dict[int, float] = {}
+        self.active_created_at: dict[int, str] = {}
         self.active_categories: dict[int, str] = {}
         self.recent_finished: deque[dict] = deque(maxlen=40)
 
@@ -65,6 +66,7 @@ class _TaskLifecycleRegistry:
                 self.fw_created += 1
 
             self.active_start_times[task_id] = start_perf
+            self.active_created_at[task_id] = datetime.now(timezone.utc).isoformat()
             self.active_categories[task_id] = category
 
             finalized = False
@@ -77,6 +79,7 @@ class _TaskLifecycleRegistry:
 
                 duration_ms = round((time.perf_counter() - start_perf) * 1000, 3)
                 self.active_start_times.pop(task_id, None)
+                self.active_created_at.pop(task_id, None)
                 self.active_categories.pop(task_id, None)
 
                 was_cancelled = done_task.cancelled()
@@ -181,11 +184,13 @@ def collect_async_tasks(include_stack=True, max_frames=None):
             active_fw += 1
 
         elapsed_ms = None
+        created_at = None
         if registry is not None and task_id in registry.active_start_times:
             elapsed_ms = round(
                 (time.perf_counter() - registry.active_start_times[task_id]) * 1000,
                 3,
             )
+            created_at = registry.active_created_at.get(task_id)
 
         frames = task.get_stack(limit=max_frames)
         stack_frames = [
@@ -211,6 +216,7 @@ def collect_async_tasks(include_stack=True, max_frames=None):
             "status": "cancelled" if task.cancelled() else (
                 "done" if task.done() else "pending"
             ),
+            "created_at": created_at,
             "elapsed_ms": elapsed_ms,
             "stack_depth": len(stack_frames),
             "current_function": current_location.get("function"),

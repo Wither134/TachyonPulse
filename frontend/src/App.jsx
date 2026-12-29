@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Cpu,
   HeartPulse,
+  Hourglass,
   LayoutDashboard,
   Layers,
   Pause,
@@ -17,6 +18,7 @@ import {
   captureRegressionBaseline,
   getAsyncTasks,
   getHealth,
+  getHungTasks,
   getMetrics,
   getProfilerHealth,
   getProfilerHealthHistory,
@@ -31,6 +33,7 @@ import AsyncTasksView from './components/AsyncTasksView';
 import SystemInfoView from './components/SystemInfoView';
 import RegressionsView from './components/RegressionsView';
 import ProfilerHealthView from './components/ProfilerHealthView';
+import HungTasksView from './components/HungTasksView';
 
 const MAX_HISTORY_POINTS = 60;
 
@@ -45,6 +48,7 @@ const NAV_ITEMS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'threads', label: 'Threads', icon: Layers },
   { id: 'async', label: 'Async Tasks', icon: Activity },
+  { id: 'hung-tasks', label: 'Hung Tasks', icon: Hourglass },
   { id: 'regressions', label: 'Regressions', icon: TrendingUp },
   { id: 'profiler-health', label: 'Profiler Health', icon: HeartPulse },
   { id: 'system', label: 'System Info', icon: Server },
@@ -73,6 +77,8 @@ export default function App() {
   const [capturingBaseline, setCapturingBaseline] = useState(false);
   const [profilerHealth, setProfilerHealth] = useState(null);
   const [profilerHealthHistory, setProfilerHealthHistory] = useState(null);
+  const [hungTasksData, setHungTasksData] = useState(null);
+  const [hungThresholdSeconds, setHungThresholdSeconds] = useState(30);
   const [history, setHistory] = useState([]);
 
   const [loading, setLoading] = useState(true);
@@ -116,13 +122,14 @@ export default function App() {
       if (isManual) setRefreshing(true);
 
       try {
-        const [snapData, healthData, sysData, regData, pHealth, pHistory] = await Promise.all([
+        const [snapData, healthData, sysData, regData, pHealth, pHistory, hungRes] = await Promise.all([
           getSnapshot({ includeStack: true }),
           getHealth(),
           getSystemInfo(),
           getRegressions(),
           getProfilerHealth(),
           getProfilerHealthHistory({ limit: 30 }),
+          getHungTasks({ thresholdSeconds: hungThresholdSeconds }),
         ]);
 
         setRuntime(snapData.runtime);
@@ -133,6 +140,7 @@ export default function App() {
         setRegressionData(regData);
         setProfilerHealth(pHealth);
         setProfilerHealthHistory(pHistory);
+        setHungTasksData(hungRes);
         setError(null);
         appendHistorySample(snapData.runtime);
       } catch (err) {
@@ -171,6 +179,14 @@ export default function App() {
         ]);
         setRuntime(metricsRes);
         setAsyncData(asyncRes);
+        appendHistorySample(metricsRes);
+      } else if (activeTab === 'hung-tasks') {
+        const [metricsRes, hungRes] = await Promise.all([
+          getMetrics(),
+          getHungTasks({ thresholdSeconds: hungThresholdSeconds }),
+        ]);
+        setRuntime(metricsRes);
+        setHungTasksData(hungRes);
         appendHistorySample(metricsRes);
       } else if (activeTab === 'regressions') {
         const [metricsRes, regRes] = await Promise.all([
@@ -246,11 +262,25 @@ export default function App() {
     }
   }, []);
 
+  const handleHungThresholdChange = useCallback(async (nextThreshold) => {
+    setHungThresholdSeconds(nextThreshold);
+    try {
+      const hungRes = await getHungTasks({ thresholdSeconds: nextThreshold });
+      setHungTasksData(hungRes);
+      setError(null);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to update hung task threshold.'
+      );
+    }
+  }, []);
+
   const currentNav = NAV_ITEMS.find((item) => item.id === activeTab);
 
   const getCount = (id) => {
     if (id === 'threads') return runtime?.python?.active_threads ?? threadsData?.total_threads;
     if (id === 'async') return asyncData?.total_tasks;
+    if (id === 'hung-tasks') return hungTasksData?.potentially_stalled_count || null;
     if (id === 'regressions') return regressionData?.potential_regressions?.length || null;
     return null;
   };
@@ -399,6 +429,13 @@ export default function App() {
               )}
               {activeTab === 'async' && (
                 <AsyncTasksView asyncData={asyncData} />
+              )}
+              {activeTab === 'hung-tasks' && (
+                <HungTasksView
+                  hungData={hungTasksData}
+                  thresholdSeconds={hungThresholdSeconds}
+                  onThresholdChange={handleHungThresholdChange}
+                />
               )}
               {activeTab === 'regressions' && (
                 <RegressionsView

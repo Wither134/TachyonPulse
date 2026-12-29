@@ -20,6 +20,10 @@ from profiler.health_monitor import (
     ProfilerHealthResponse,
     health_monitor,
 )
+from profiler.hung_task_detector import (
+    HungTasksResponse,
+    detect_hung_tasks,
+)
 from profiler.regression_detector import (
     BaselineResponse,
     RegressionAnalysisResponse,
@@ -349,3 +353,21 @@ async def get_profiler_health_history(
             detail="Query parameter 'limit' must be greater than 0.",
         )
     return health_monitor.get_history(limit=limit)
+
+
+@app.get("/hung-tasks", response_model=HungTasksResponse)
+async def get_hung_tasks(
+    threshold_seconds: float = 30.0,
+) -> HungTasksResponse:
+    """Detect potentially stalled asyncio tasks on the monitored event loop."""
+    if threshold_seconds <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Query parameter 'threshold_seconds' must be greater than 0.",
+        )
+
+    async_data = _collect_async_monitored(include_stack=True)
+    return detect_hung_tasks(
+        async_tasks_payload=async_data,
+        threshold_seconds=threshold_seconds,
+    )

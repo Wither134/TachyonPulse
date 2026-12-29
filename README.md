@@ -165,9 +165,56 @@ Returns bounded recent profiler collection events (supports optional `?limit=<n>
 
 ---
 
+## Hung Async Task Detection
+
+TachyonPulse includes hung async task detection in `profiler/hung_task_detector.py` to identify asyncio tasks on the monitored event loop that remain pending beyond a configurable threshold without observed progress.
+
+### Detection Logic & Limitations
+- **Default Threshold:** `30.0` seconds (`threshold_seconds`).
+- **Distinguishing Old vs. Stalled Tasks:** A task is only marked `potentially_stalled` if it is `pending`, its age exceeds `threshold_seconds`, **and** no progress has been observed for longer than `threshold_seconds`.
+- **Progress Limitation:** Python's `asyncio.Task` does not expose native coroutine-step/yield timestamps. TachyonPulse tracks stack-location changes across snapshots via `TaskProgressObserver` and does **not** fabricate progress timestamps or flag tasks as hung based solely on age when progress or creation timestamps are unavailable.
+
+### Hung Tasks API Endpoint
+
+#### `GET /hung-tasks`
+Supports optional query parameter `threshold_seconds` (default `30.0`, must be `> 0`).
+
+Example response:
+```json
+{
+  "detection_timestamp": "2026-12-29T18:00:00+00:00",
+  "threshold_seconds": 30.0,
+  "active_task_count": 3,
+  "potentially_stalled_count": 1,
+  "tasks": [
+    {
+      "task_id": 140234567890,
+      "task_name": "stalled-worker",
+      "coroutine": "fetch_remote",
+      "category": "application",
+      "status": "pending",
+      "created_at": "2026-12-29T17:59:10+00:00",
+      "last_progress_at": null,
+      "age_seconds": 50.0,
+      "stalled_seconds": 45.0,
+      "classification": "potentially_stalled",
+      "reason": "Task remained pending for 50.0s with no observed progress for 45.0s (threshold: 30.0s).",
+      "stack_depth": 1,
+      "current_function": "fetch_remote",
+      "current_file": "worker.py",
+      "current_line": 22,
+      "stack": []
+    }
+  ],
+  "warnings": []
+}
+```
+
+---
+
 ## Running Tests
 
-Run all unit tests (regression detection + profiler health monitoring) using the project's `.venv` Python interpreter:
+Run all unit tests (regression detection, profiler health monitoring, and hung task detection) using the project's `.venv` Python interpreter:
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v

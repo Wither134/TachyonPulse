@@ -77,6 +77,11 @@ export function getProfilerHealthHistory({ limit = 30, signal } = {}) {
   return fetchJson(`/profiler/health/history${qs ? `?${qs}` : ''}`, { signal });
 }
 
+export function getHungTasks({ thresholdSeconds = 30, signal } = {}) {
+  const params = new URLSearchParams({ threshold_seconds: String(thresholdSeconds) });
+  return fetchJson(`/hung-tasks?${params.toString()}`, { signal });
+}
+
 export async function captureRegressionBaseline({ signal } = {}) {
   const response = await fetch(`${API_BASE_URL}/regressions/baseline`, {
     method: 'POST',
