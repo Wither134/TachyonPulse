@@ -15,6 +15,11 @@ from profiler.async_collector import (
     collect_async_tasks,
     install_task_lifecycle_tracker,
 )
+from profiler.blocking_detector import (
+    BlockingHistoryResponse,
+    BlockingStatusResponse,
+    blocking_detector,
+)
 from profiler.health_monitor import (
     ProfilerHealthHistoryResponse,
     ProfilerHealthResponse,
@@ -38,9 +43,13 @@ from profiler.thread_collector import collect_thread_stacks
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Install the asyncio task lifecycle tracker on the monitored event loop."""
+    """Install task lifecycle tracking and start event-loop lag monitoring."""
     install_task_lifecycle_tracker()
-    yield
+    blocking_detector.start()
+    try:
+        yield
+    finally:
+        await blocking_detector.stop()
 
 
 # Initialize FastAPI application
@@ -371,3 +380,22 @@ async def get_hung_tasks(
         async_tasks_payload=async_data,
         threshold_seconds=threshold_seconds,
     )
+
+
+@app.get("/blocking/status", response_model=BlockingStatusResponse)
+async def get_blocking_status() -> BlockingStatusResponse:
+    """Return current event-loop lag status and blocking incident counters."""
+    return blocking_detector.get_status()
+
+
+@app.get("/blocking/history", response_model=BlockingHistoryResponse)
+async def get_blocking_history(
+    limit: Optional[int] = None,
+) -> BlockingHistoryResponse:
+    """Return bounded recent event-loop blocking incidents."""
+    if limit is not None and limit < 1:
+        raise HTTPException(
+            status_code=400,
+            detail="Query parameter 'limit' must be greater than 0.",
+        )
+    return blocking_detector.get_history(limit=limit)

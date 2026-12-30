@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   Cpu,
+  Gauge,
   HeartPulse,
   Hourglass,
   LayoutDashboard,
@@ -17,6 +18,8 @@ import {
   API_BASE_URL,
   captureRegressionBaseline,
   getAsyncTasks,
+  getBlockingHistory,
+  getBlockingStatus,
   getHealth,
   getHungTasks,
   getMetrics,
@@ -34,6 +37,7 @@ import SystemInfoView from './components/SystemInfoView';
 import RegressionsView from './components/RegressionsView';
 import ProfilerHealthView from './components/ProfilerHealthView';
 import HungTasksView from './components/HungTasksView';
+import BlockingView from './components/BlockingView';
 
 const MAX_HISTORY_POINTS = 60;
 
@@ -49,6 +53,7 @@ const NAV_ITEMS = [
   { id: 'threads', label: 'Threads', icon: Layers },
   { id: 'async', label: 'Async Tasks', icon: Activity },
   { id: 'hung-tasks', label: 'Hung Tasks', icon: Hourglass },
+  { id: 'blocking', label: 'Blocking', icon: Gauge },
   { id: 'regressions', label: 'Regressions', icon: TrendingUp },
   { id: 'profiler-health', label: 'Profiler Health', icon: HeartPulse },
   { id: 'system', label: 'System Info', icon: Server },
@@ -79,6 +84,8 @@ export default function App() {
   const [profilerHealthHistory, setProfilerHealthHistory] = useState(null);
   const [hungTasksData, setHungTasksData] = useState(null);
   const [hungThresholdSeconds, setHungThresholdSeconds] = useState(30);
+  const [blockingStatus, setBlockingStatus] = useState(null);
+  const [blockingHistory, setBlockingHistory] = useState(null);
   const [history, setHistory] = useState([]);
 
   const [loading, setLoading] = useState(true);
@@ -122,7 +129,7 @@ export default function App() {
       if (isManual) setRefreshing(true);
 
       try {
-        const [snapData, healthData, sysData, regData, pHealth, pHistory, hungRes] = await Promise.all([
+        const [snapData, healthData, sysData, regData, pHealth, pHistory, hungRes, bStatus, bHistory] = await Promise.all([
           getSnapshot({ includeStack: true }),
           getHealth(),
           getSystemInfo(),
@@ -130,6 +137,8 @@ export default function App() {
           getProfilerHealth(),
           getProfilerHealthHistory({ limit: 30 }),
           getHungTasks({ thresholdSeconds: hungThresholdSeconds }),
+          getBlockingStatus(),
+          getBlockingHistory({ limit: 30 }),
         ]);
 
         setRuntime(snapData.runtime);
@@ -141,6 +150,8 @@ export default function App() {
         setProfilerHealth(pHealth);
         setProfilerHealthHistory(pHistory);
         setHungTasksData(hungRes);
+        setBlockingStatus(bStatus);
+        setBlockingHistory(bHistory);
         setError(null);
         appendHistorySample(snapData.runtime);
       } catch (err) {
@@ -187,6 +198,16 @@ export default function App() {
         ]);
         setRuntime(metricsRes);
         setHungTasksData(hungRes);
+        appendHistorySample(metricsRes);
+      } else if (activeTab === 'blocking') {
+        const [metricsRes, bStatus, bHistory] = await Promise.all([
+          getMetrics(),
+          getBlockingStatus(),
+          getBlockingHistory({ limit: 30 }),
+        ]);
+        setRuntime(metricsRes);
+        setBlockingStatus(bStatus);
+        setBlockingHistory(bHistory);
         appendHistorySample(metricsRes);
       } else if (activeTab === 'regressions') {
         const [metricsRes, regRes] = await Promise.all([
@@ -281,6 +302,7 @@ export default function App() {
     if (id === 'threads') return runtime?.python?.active_threads ?? threadsData?.total_threads;
     if (id === 'async') return asyncData?.total_tasks;
     if (id === 'hung-tasks') return hungTasksData?.potentially_stalled_count || null;
+    if (id === 'blocking') return blockingStatus?.incident_count || null;
     if (id === 'regressions') return regressionData?.potential_regressions?.length || null;
     return null;
   };
@@ -435,6 +457,12 @@ export default function App() {
                   hungData={hungTasksData}
                   thresholdSeconds={hungThresholdSeconds}
                   onThresholdChange={handleHungThresholdChange}
+                />
+              )}
+              {activeTab === 'blocking' && (
+                <BlockingView
+                  blockingStatus={blockingStatus}
+                  blockingHistory={blockingHistory}
                 />
               )}
               {activeTab === 'regressions' && (

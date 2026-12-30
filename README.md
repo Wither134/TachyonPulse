@@ -212,9 +212,57 @@ Example response:
 
 ---
 
+## Async Blocking Call Detection
+
+TachyonPulse monitors asyncio event-loop responsiveness in `profiler/blocking_detector.py` using a lightweight background lag sampler (`sample_interval_ms=100.0`).
+
+### Detection Logic & Limitations
+- **Default Thresholds:** `warning_ms = 50.0` ms, `critical_ms = 200.0` ms, `sample_interval_ms = 100.0` ms.
+- **Bounded History:** Stores up to `max_history = 50` recent incidents in thread-safe memory.
+- **Attribution Limitation:** Measuring event-loop lag detects when the main loop was blocked without blocking the loop itself, and does not claim to identify the exact blocking function unless synchronous stack evidence is separately captured.
+
+### Blocking Detection API Endpoints
+
+#### `GET /blocking/status`
+Returns current event-loop lag status (`unavailable`, `normal`, `warning`, `critical`), latest and max observed lag, incident counts, and configured thresholds.
+
+Example response:
+```json
+{
+  "timestamp": "2026-12-30T17:45:00+00:00",
+  "monitoring_active": true,
+  "status": "warning",
+  "latest_lag_ms": 64.25,
+  "max_observed_lag_ms": 64.25,
+  "last_sample_timestamp": "2026-12-30T17:44:59+00:00",
+  "total_samples": 24,
+  "incident_count": 1,
+  "warning_count": 1,
+  "critical_count": 0,
+  "thresholds": {
+    "warning_ms": 50.0,
+    "critical_ms": 200.0,
+    "sample_interval_ms": 100.0
+  },
+  "latest_incident": {
+    "timestamp": "2026-12-30T17:44:59+00:00",
+    "observed_lag_ms": 64.25,
+    "threshold_exceeded_ms": 50.0,
+    "severity": "warning",
+    "attribution_note": "Event-loop lag detected; exact blocking function cannot be identified without synchronous stack evidence."
+  },
+  "note": "Latest event-loop lag (64.25 ms) exceeded warning threshold (50.0 ms)."
+}
+```
+
+#### `GET /blocking/history`
+Returns bounded recent blocking incidents (supports optional `?limit=<n>`).
+
+---
+
 ## Running Tests
 
-Run all unit tests (regression detection, profiler health monitoring, and hung task detection) using the project's `.venv` Python interpreter:
+Run all unit tests (regression detection, profiler health monitoring, hung task detection, and blocking detection) using the project's `.venv` Python interpreter:
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v

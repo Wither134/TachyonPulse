@@ -82,6 +82,19 @@ export function getHungTasks({ thresholdSeconds = 30, signal } = {}) {
   return fetchJson(`/hung-tasks?${params.toString()}`, { signal });
 }
 
+export function getBlockingStatus(options) {
+  return fetchJson('/blocking/status', options);
+}
+
+export function getBlockingHistory({ limit = 30, signal } = {}) {
+  const params = new URLSearchParams();
+  if (limit != null) {
+    params.set('limit', String(limit));
+  }
+  const qs = params.toString();
+  return fetchJson(`/blocking/history${qs ? `?${qs}` : ''}`, { signal });
+}
+
 export async function captureRegressionBaseline({ signal } = {}) {
   const response = await fetch(`${API_BASE_URL}/regressions/baseline`, {
     method: 'POST',
