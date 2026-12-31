@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   Cpu,
+  Flame,
   Gauge,
   HeartPulse,
   Hourglass,
@@ -21,6 +22,8 @@ import {
   getBlockingHistory,
   getBlockingStatus,
   getHealth,
+  getHotspots,
+  getHotspotsHistory,
   getHungTasks,
   getMetrics,
   getProfilerHealth,
@@ -38,6 +41,7 @@ import RegressionsView from './components/RegressionsView';
 import ProfilerHealthView from './components/ProfilerHealthView';
 import HungTasksView from './components/HungTasksView';
 import BlockingView from './components/BlockingView';
+import HotspotsView from './components/HotspotsView';
 
 const MAX_HISTORY_POINTS = 60;
 
@@ -54,6 +58,7 @@ const NAV_ITEMS = [
   { id: 'async', label: 'Async Tasks', icon: Activity },
   { id: 'hung-tasks', label: 'Hung Tasks', icon: Hourglass },
   { id: 'blocking', label: 'Blocking', icon: Gauge },
+  { id: 'hotspots', label: 'CPU Hotspots', icon: Flame },
   { id: 'regressions', label: 'Regressions', icon: TrendingUp },
   { id: 'profiler-health', label: 'Profiler Health', icon: HeartPulse },
   { id: 'system', label: 'System Info', icon: Server },
@@ -86,6 +91,8 @@ export default function App() {
   const [hungThresholdSeconds, setHungThresholdSeconds] = useState(30);
   const [blockingStatus, setBlockingStatus] = useState(null);
   const [blockingHistory, setBlockingHistory] = useState(null);
+  const [hotspotData, setHotspotData] = useState(null);
+  const [hotspotHistory, setHotspotHistory] = useState(null);
   const [history, setHistory] = useState([]);
 
   const [loading, setLoading] = useState(true);
@@ -129,7 +136,7 @@ export default function App() {
       if (isManual) setRefreshing(true);
 
       try {
-        const [snapData, healthData, sysData, regData, pHealth, pHistory, hungRes, bStatus, bHistory] = await Promise.all([
+        const [snapData, healthData, sysData, regData, pHealth, pHistory, hungRes, bStatus, bHistory, hData, hHistory] = await Promise.all([
           getSnapshot({ includeStack: true }),
           getHealth(),
           getSystemInfo(),
@@ -139,6 +146,8 @@ export default function App() {
           getHungTasks({ thresholdSeconds: hungThresholdSeconds }),
           getBlockingStatus(),
           getBlockingHistory({ limit: 30 }),
+          getHotspots(),
+          getHotspotsHistory({ limit: 20 }),
         ]);
 
         setRuntime(snapData.runtime);
@@ -152,6 +161,8 @@ export default function App() {
         setHungTasksData(hungRes);
         setBlockingStatus(bStatus);
         setBlockingHistory(bHistory);
+        setHotspotData(hData);
+        setHotspotHistory(hHistory);
         setError(null);
         appendHistorySample(snapData.runtime);
       } catch (err) {
@@ -208,6 +219,16 @@ export default function App() {
         setRuntime(metricsRes);
         setBlockingStatus(bStatus);
         setBlockingHistory(bHistory);
+        appendHistorySample(metricsRes);
+      } else if (activeTab === 'hotspots') {
+        const [metricsRes, hData, hHistory] = await Promise.all([
+          getMetrics(),
+          getHotspots(),
+          getHotspotsHistory({ limit: 20 }),
+        ]);
+        setRuntime(metricsRes);
+        setHotspotData(hData);
+        setHotspotHistory(hHistory);
         appendHistorySample(metricsRes);
       } else if (activeTab === 'regressions') {
         const [metricsRes, regRes] = await Promise.all([
@@ -303,6 +324,7 @@ export default function App() {
     if (id === 'async') return asyncData?.total_tasks;
     if (id === 'hung-tasks') return hungTasksData?.potentially_stalled_count || null;
     if (id === 'blocking') return blockingStatus?.incident_count || null;
+    if (id === 'hotspots') return hotspotData?.hotspot_count || null;
     if (id === 'regressions') return regressionData?.potential_regressions?.length || null;
     return null;
   };
@@ -463,6 +485,12 @@ export default function App() {
                 <BlockingView
                   blockingStatus={blockingStatus}
                   blockingHistory={blockingHistory}
+                />
+              )}
+              {activeTab === 'hotspots' && (
+                <HotspotsView
+                  hotspotData={hotspotData}
+                  hotspotHistory={hotspotHistory}
                 />
               )}
               {activeTab === 'regressions' && (

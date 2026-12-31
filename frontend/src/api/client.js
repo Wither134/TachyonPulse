@@ -95,6 +95,27 @@ export function getBlockingHistory({ limit = 30, signal } = {}) {
   return fetchJson(`/blocking/history${qs ? `?${qs}` : ''}`, { signal });
 }
 
+export function getHotspots({ threadThreshold, processThreshold, signal } = {}) {
+  const params = new URLSearchParams();
+  if (threadThreshold != null) {
+    params.set('thread_threshold', String(threadThreshold));
+  }
+  if (processThreshold != null) {
+    params.set('process_threshold', String(processThreshold));
+  }
+  const qs = params.toString();
+  return fetchJson(`/hotspots${qs ? `?${qs}` : ''}`, { signal });
+}
+
+export function getHotspotsHistory({ limit = 20, signal } = {}) {
+  const params = new URLSearchParams();
+  if (limit != null) {
+    params.set('limit', String(limit));
+  }
+  const qs = params.toString();
+  return fetchJson(`/hotspots/history${qs ? `?${qs}` : ''}`, { signal });
+}
+
 export async function captureRegressionBaseline({ signal } = {}) {
   const response = await fetch(`${API_BASE_URL}/regressions/baseline`, {
     method: 'POST',

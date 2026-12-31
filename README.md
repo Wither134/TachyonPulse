@@ -260,9 +260,61 @@ Returns bounded recent blocking incidents (supports optional `?limit=<n>`).
 
 ---
 
+## CPU Hotspot Detection
+
+TachyonPulse detects potential CPU hotspots in `profiler/hotspot_detector.py` by comparing consecutive process-level and per-thread CPU time samples.
+
+### Detection Logic & OS Limitations
+- **Default Thresholds:** `thread_cpu_percent = 50.0%`, `process_cpu_percent = 80.0%`.
+- **Consecutive Sample Deltas:** The first sample initializes the baseline (`sampling_status: "initializing"`) so it never triggers false positives. Subsequent samples compute per-thread CPU % from cumulative `user_time + system_time` deltas over elapsed wall time.
+- **OS Limitations:** Per-thread OS CPU sampling via `psutil.Process.threads()` is not uniformly available on every operating system or restricted environment (for example, macOS or sandboxed containers). When unavailable, `per_thread_cpu_available` is `false` and TachyonPulse falls back to process-level CPU monitoring without fabricating thread data.
+- **Bounded History:** Stores up to `max_history = 50` sampling records in thread-safe memory.
+
+### CPU Hotspot API Endpoints
+
+#### `GET /hotspots`
+Analyzes process and per-thread CPU usage against configurable optional query parameters `thread_threshold` and `process_threshold`.
+
+Example response:
+```json
+{
+  "timestamp": "2026-12-31T17:20:00+00:00",
+  "operating_system": "Windows",
+  "sampling_status": "active",
+  "per_thread_cpu_available": true,
+  "process_cpu_percent": 24.5,
+  "process_hotspot": false,
+  "hotspot_count": 1,
+  "thresholds": {
+    "thread_cpu_percent": 50.0,
+    "process_cpu_percent": 80.0
+  },
+  "hotspots": [
+    {
+      "thread_id": 12345,
+      "native_id": 12345,
+      "thread_name": "Worker-1",
+      "cpu_percent": 62.5,
+      "cpu_time_seconds": 3.45,
+      "is_potential_hotspot": true,
+      "classification": "potential_hotspot",
+      "reason": "Thread 'Worker-1' (ID 12345) consumed 62.5% CPU (>= 50.0% threshold)."
+    }
+  ],
+  "threads": [],
+  "warnings": [],
+  "note": "Detected 1 potential CPU hotspot thread(s)."
+}
+```
+
+#### `GET /hotspots/history`
+Returns bounded recent CPU hotspot sampling records (supports optional `?limit=<n>`).
+
+---
+
 ## Running Tests
 
-Run all unit tests (regression detection, profiler health monitoring, hung task detection, and blocking detection) using the project's `.venv` Python interpreter:
+Run all unit tests (regression detection, profiler health monitoring, hung task detection, blocking detection, and CPU hotspot detection) using the project's `.venv` Python interpreter:
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v

@@ -25,6 +25,12 @@ from profiler.health_monitor import (
     ProfilerHealthResponse,
     health_monitor,
 )
+from profiler.hotspot_detector import (
+    HotspotAnalysisResponse,
+    HotspotHistoryResponse,
+    HotspotThresholds,
+    hotspot_detector,
+)
 from profiler.hung_task_detector import (
     HungTasksResponse,
     detect_hung_tasks,
@@ -399,3 +405,34 @@ async def get_blocking_history(
             detail="Query parameter 'limit' must be greater than 0.",
         )
     return blocking_detector.get_history(limit=limit)
+
+
+@app.get("/hotspots", response_model=HotspotAnalysisResponse)
+async def get_hotspots(
+    thread_threshold: Optional[float] = None,
+    process_threshold: Optional[float] = None,
+) -> HotspotAnalysisResponse:
+    """Analyze process and per-thread CPU usage for potential CPU hotspots."""
+    defaults = HotspotThresholds()
+    try:
+        thresholds = HotspotThresholds(
+            thread_cpu_percent=thread_threshold if thread_threshold is not None else defaults.thread_cpu_percent,
+            process_cpu_percent=process_threshold if process_threshold is not None else defaults.process_cpu_percent,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return await asyncio.to_thread(hotspot_detector.sample, thresholds=thresholds)
+
+
+@app.get("/hotspots/history", response_model=HotspotHistoryResponse)
+async def get_hotspots_history(
+    limit: Optional[int] = None,
+) -> HotspotHistoryResponse:
+    """Return bounded recent CPU hotspot sampling history."""
+    if limit is not None and limit < 1:
+        raise HTTPException(
+            status_code=400,
+            detail="Query parameter 'limit' must be greater than 0.",
+        )
+    return hotspot_detector.get_history(limit=limit)
