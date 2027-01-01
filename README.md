@@ -312,9 +312,53 @@ Returns bounded recent CPU hotspot sampling records (supports optional `?limit=<
 
 ---
 
+## Database Query Performance Detection
+
+TachyonPulse provides optional, lightweight database query execution-time tracking in `profiler/query_monitor.py` without requiring any database driver or ORM dependency.
+
+### Features & Design
+- **Default Slow-Query Threshold:** `500.0` ms (configurable).
+- **Bounded History:** Stores up to `max_history = 100` recent query records in thread-safe memory (`collections.deque`).
+- **Optional Instrumentation:** Applications can time real queries using `query_monitor.track_query(...)` or record measured durations via `query_monitor.record_query(...)`. Captured queries (`source: "captured"`) are distinguished from any demo entries (`source: "demo"`), and no query data is ever fabricated.
+
+### Query Performance API Endpoint
+
+#### `GET /query-performance`
+Returns aggregated query statistics (`total_queries`, `slow_queries`, `average_duration_ms`, `max_duration_ms`) and recent query records. Supports optional query parameters `threshold_ms` and `limit`.
+
+Example response:
+```json
+{
+  "timestamp": "2027-01-01T18:25:00+00:00",
+  "monitoring_enabled": true,
+  "slow_query_threshold_ms": 500.0,
+  "max_history": 100,
+  "summary": {
+    "total_queries": 2,
+    "slow_queries": 1,
+    "average_duration_ms": 347.5,
+    "max_duration_ms": 650.0
+  },
+  "queries": [
+    {
+      "timestamp": "2027-01-01T18:24:59+00:00",
+      "query_type": "UPDATE",
+      "duration_ms": 650.0,
+      "is_slow": true,
+      "threshold_ms": 500.0,
+      "source": "captured",
+      "query_summary": "UPDATE orders SET status = ?"
+    }
+  ],
+  "note": "Tracking 2 recorded query execution(s)."
+}
+```
+
+---
+
 ## Running Tests
 
-Run all unit tests (regression detection, profiler health monitoring, hung task detection, blocking detection, and CPU hotspot detection) using the project's `.venv` Python interpreter:
+Run all unit tests (regression detection, profiler health monitoring, hung task detection, blocking detection, CPU hotspot detection, and query performance detection) using the project's `.venv` Python interpreter:
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v

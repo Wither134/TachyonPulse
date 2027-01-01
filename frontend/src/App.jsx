@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   Cpu,
+  Database,
   Flame,
   Gauge,
   HeartPulse,
@@ -28,6 +29,7 @@ import {
   getMetrics,
   getProfilerHealth,
   getProfilerHealthHistory,
+  getQueryPerformance,
   getRegressions,
   getSnapshot,
   getSystemInfo,
@@ -42,6 +44,7 @@ import ProfilerHealthView from './components/ProfilerHealthView';
 import HungTasksView from './components/HungTasksView';
 import BlockingView from './components/BlockingView';
 import HotspotsView from './components/HotspotsView';
+import QueryPerformanceView from './components/QueryPerformanceView';
 
 const MAX_HISTORY_POINTS = 60;
 
@@ -59,6 +62,7 @@ const NAV_ITEMS = [
   { id: 'hung-tasks', label: 'Hung Tasks', icon: Hourglass },
   { id: 'blocking', label: 'Blocking', icon: Gauge },
   { id: 'hotspots', label: 'CPU Hotspots', icon: Flame },
+  { id: 'queries', label: 'Query Perf', icon: Database },
   { id: 'regressions', label: 'Regressions', icon: TrendingUp },
   { id: 'profiler-health', label: 'Profiler Health', icon: HeartPulse },
   { id: 'system', label: 'System Info', icon: Server },
@@ -93,6 +97,7 @@ export default function App() {
   const [blockingHistory, setBlockingHistory] = useState(null);
   const [hotspotData, setHotspotData] = useState(null);
   const [hotspotHistory, setHotspotHistory] = useState(null);
+  const [queryData, setQueryData] = useState(null);
   const [history, setHistory] = useState([]);
 
   const [loading, setLoading] = useState(true);
@@ -136,7 +141,7 @@ export default function App() {
       if (isManual) setRefreshing(true);
 
       try {
-        const [snapData, healthData, sysData, regData, pHealth, pHistory, hungRes, bStatus, bHistory, hData, hHistory] = await Promise.all([
+        const [snapData, healthData, sysData, regData, pHealth, pHistory, hungRes, bStatus, bHistory, hData, hHistory, qData] = await Promise.all([
           getSnapshot({ includeStack: true }),
           getHealth(),
           getSystemInfo(),
@@ -148,6 +153,7 @@ export default function App() {
           getBlockingHistory({ limit: 30 }),
           getHotspots(),
           getHotspotsHistory({ limit: 20 }),
+          getQueryPerformance({ limit: 50 }),
         ]);
 
         setRuntime(snapData.runtime);
@@ -163,6 +169,7 @@ export default function App() {
         setBlockingHistory(bHistory);
         setHotspotData(hData);
         setHotspotHistory(hHistory);
+        setQueryData(qData);
         setError(null);
         appendHistorySample(snapData.runtime);
       } catch (err) {
@@ -229,6 +236,14 @@ export default function App() {
         setRuntime(metricsRes);
         setHotspotData(hData);
         setHotspotHistory(hHistory);
+        appendHistorySample(metricsRes);
+      } else if (activeTab === 'queries') {
+        const [metricsRes, qData] = await Promise.all([
+          getMetrics(),
+          getQueryPerformance({ limit: 50 }),
+        ]);
+        setRuntime(metricsRes);
+        setQueryData(qData);
         appendHistorySample(metricsRes);
       } else if (activeTab === 'regressions') {
         const [metricsRes, regRes] = await Promise.all([
@@ -325,6 +340,7 @@ export default function App() {
     if (id === 'hung-tasks') return hungTasksData?.potentially_stalled_count || null;
     if (id === 'blocking') return blockingStatus?.incident_count || null;
     if (id === 'hotspots') return hotspotData?.hotspot_count || null;
+    if (id === 'queries') return queryData?.summary?.slow_queries || null;
     if (id === 'regressions') return regressionData?.potential_regressions?.length || null;
     return null;
   };
@@ -492,6 +508,9 @@ export default function App() {
                   hotspotData={hotspotData}
                   hotspotHistory={hotspotHistory}
                 />
+              )}
+              {activeTab === 'queries' && (
+                <QueryPerformanceView queryData={queryData} />
               )}
               {activeTab === 'regressions' && (
                 <RegressionsView

@@ -31,6 +31,10 @@ from profiler.hotspot_detector import (
     HotspotThresholds,
     hotspot_detector,
 )
+from profiler.query_monitor import (
+    QueryPerformanceResponse,
+    query_monitor,
+)
 from profiler.hung_task_detector import (
     HungTasksResponse,
     detect_hung_tasks,
@@ -436,3 +440,15 @@ async def get_hotspots_history(
             detail="Query parameter 'limit' must be greater than 0.",
         )
     return hotspot_detector.get_history(limit=limit)
+
+
+@app.get("/query-performance", response_model=QueryPerformanceResponse)
+async def get_query_performance(
+    threshold_ms: Optional[float] = None,
+    limit: Optional[int] = None,
+) -> QueryPerformanceResponse:
+    """Return recorded database query performance metrics and slow-query detection."""
+    try:
+        return query_monitor.get_performance(threshold_ms=threshold_ms, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
